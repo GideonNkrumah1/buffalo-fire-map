@@ -1,0 +1,60 @@
+name: Update fire data and deploy map
+
+on:
+  schedule:
+    - cron: "17 * * * *"      # every hour at :17 UTC (FIRMS NRT updates continuously)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["data/live.json", "data/fire_nrt.csv"]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: fire-map
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy==2.1.3
+
+      - name: Pull NASA FIRMS near-real-time fires
+        run: python scripts/update_nrt.py
+
+      - name: Backfill + rebuild recurrence model (daily at 02 UTC, and on manual/push runs)
+        env:
+          FIRMS_MAP_KEY: ${{ secrets.FIRMS_MAP_KEY }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ] || [ "$(date -u +%H)" = "02" ]; then
+            python scripts/backfill_api.py
+            python scripts/build_model.py
+          else
+            echo "model rebuild runs daily at 02 UTC"
+          fi
+
+      - name: Commit refreshed data
+        run: |
+          git config user.name "fire-map-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || git commit -m "Fire data $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deploy
+        uses: actions/deploy-pages@v4

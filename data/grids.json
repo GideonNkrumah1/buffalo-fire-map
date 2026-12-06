@@ -1,0 +1,62 @@
+{
+ "bbox": [
+  -12.52,
+  7.2,
+  -11.25,
+  8.45
+ ],
+ "cell": 0.00225,
+ "nx": 565,
+ "ny": 556,
+ "order": [
+  "prob",
+  "last",
+  "count",
+  "frpmax",
+  "frpmean",
+  "now"
+ ],
+ "season_now": 2027,
+ "seasons_viirs": [
+  2013,
+  2025
+ ],
+ "seasons_modis": [
+  2001,
+  2012
+ ],
+ "seasons_missing": [
+  2026
+ ],
+ "metrics": {
+  "validated_on_season": 2025,
+  "auc": 0.715,
+  "top10pct_capture": 0.156,
+  "base_rate": 0.424,
+  "mean_pred": 0.4178,
+  "burn_rate_top20": 0.634,
+  "burn_rate_bottom20": 0.106,
+  "burn_rate_high": 0.589,
+  "burn_rate_low": 0.21
+ },
+ "coef": [
+  -2.1065,
+  1.0637,
+  3.6263,
+  0.8398,
+  0.1902,
+  -0.5244,
+  0.1207
+ ],
+ "features": [
+  "intercept",
+  "local_freq",
+  "landscape_freq_2km",
+  "modis_freq",
+  "burned_last",
+  "seasons_since",
+  "recent3"
+ ],
+ "built": "2026-12-04T07:21Z",
+ "n_detections": 500548
+}

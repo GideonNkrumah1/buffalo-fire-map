@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buffalo fire map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: field operations tool, calm and exact; IDEA: a fire-planning sheet laid over the land
+   PICTURE: the map itself, edge to edge; COLOUR: charcoal ink, ember ramp for fire, leaf green for project
+   TYPE: Barlow; LAYOUT: map fills screen, one panel left (bottom sheet on phones) */
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#16180f);--ink:light-dark(#1d2116,#ece9df);--mute:light-dark(#5d6152,#a5a796);--line:light-dark(#e3e0d6,#30332a);--ember:#d9480f;--leaf:light-dark(#2f6b3a,#7cc48a);--chip:light-dark(#f1eee6,#22251b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{font:15px/1.45 Barlow,system-ui,sans-serif;color:var(--ink);background:var(--bg);display:flex;overflow:hidden}
+#panel{width:360px;flex:none;height:100%;overflow-y:auto;border-right:1px solid var(--line);background:var(--bg);z-index:1000}
+#map{flex:1;height:100%}
+header{padding:16px 18px 12px;border-bottom:1px solid var(--line)}
+h1{font-size:24px;line-height:1.05;margin:0 0 6px;font-weight:700}
+#status{font-size:14px;color:var(--mute)}
+#status b{color:var(--ink)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#2fa84f;margin-right:6px;vertical-align:1px}
+.dot.stale{background:#c99a00}.dot.err{background:#c62828}
+section{padding:12px 18px;border-bottom:1px solid var(--line)}
+h2{font-size:13px;font-weight:600;color:var(--mute);margin:0 0 8px;letter-spacing:.02em}
+.row{display:flex;align-items:center;gap:10px;min-height:34px;cursor:pointer;font-size:15px}
+.row input{width:18px;height:18px;accent-color:var(--ember);margin:0;flex:none}
+.row .sw{width:18px;height:12px;border-radius:2px;flex:none}
+.row small{color:var(--mute);margin-left:auto;font-size:13px;white-space:nowrap}
+.sub{margin:0 0 6px 28px;display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
+.sub input[type=range]{flex:1;accent-color:var(--ember)}
+#search{width:100%;font:16px Barlow,sans-serif;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--chip);color:var(--ink)}
+#results{margin-top:6px}
+#results button,.blk{display:block;width:100%;text-align:left;border:0;background:none;color:var(--ink);font:inherit;padding:6px 4px;cursor:pointer;border-radius:6px}
+#results button:hover,.blk:hover{background:var(--chip)}
+:focus-visible{outline:2px solid var(--ember);outline-offset:2px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px;margin:4px 0 2px 28px;color:var(--mute)}
+.legend span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.legend i{width:12px;height:12px;border-radius:2px;display:inline-block}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-weight:600;color:var(--mute);text-align:right;padding:4px 3px;cursor:pointer;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+td{padding:5px 3px;text-align:right;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--chip)}
+.tag{display:inline-block;padding:1px 6px;border-radius:9px;font-size:12px;font-weight:600;white-space:nowrap}
+.t3{background:#b3261e;color:#fff}.t2{background:#f08c00;color:#1d1d1d}.t1{background:light-dark(#dfe9d8,#2c3a28);color:var(--ink)}
+details{font-size:14px;color:var(--mute)}details p{margin:6px 0}
+summary{cursor:pointer;color:var(--ink);font-weight:600}
+.leaflet-popup-content{font:14px/1.4 Barlow,sans-serif;margin:10px 12px;min-width:210px}
+.pp h3{margin:0 0 4px;font-size:15px}.pp div{display:flex;justify-content:space-between;gap:12px}.pp div span:first-child{color:#666}
+.pp hr{border:0;border-top:1px solid #ddd;margin:6px 0}
+.lbl{background:none;border:0;box-shadow:none;font:700 12px Barlow,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 2px #000;padding:0}
+.lbl.sc{font-weight:600;font-size:11px;color:#fff3b0}
+.lbl::before{display:none}
+.hide-sc .lbl.sc,.hide-blk .lbl.bk{display:none}
+.leaflet-image-layer{image-rendering:pixelated}
+#toggle{display:none}
+@media(max-width:760px){
+ body{flex-direction:column}
+ #panel{position:fixed;left:0;right:0;bottom:0;width:auto;height:46vh;border-right:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;transform:translateY(calc(100% - 64px));transition:transform .25s}
+ body.open #panel{transform:none}
+ #toggle{display:block;position:absolute;right:14px;top:12px;min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:var(--chip);color:var(--ink);font:600 14px Barlow,sans-serif}
+ header{position:sticky;top:0;background:var(--bg);z-index:2}
+}
+@media(prefers-reduced-motion:reduce){#panel{transition:none}}
+</style>
+</head>
+<body>
+<aside id="panel">
+ <header>
+  <h1>Buffalo fire map</h1>
+  <div id="status"><span class="dot stale"></span>Loading project and fire data…</div>
+  <button id="toggle" aria-expanded="false">Layers</button>
+ </header>
+ <section>
+  <input id="search" type="search" placeholder="Find a block or subcompartment code" autocomplete="off" aria-label="Find a block or subcompartment">
+  <div id="results"></div>
+ </section>
+ <section>
+  <h2>Live fires (NASA FIRMS, refreshed hourly)</h2>
+  <label class="row"><input type="checkbox" data-l="live24" checked><span class="sw" style="background:#ff2a00;border-radius:50%"></span>Last 24 hours<small id="n24"></small></label>
+  <label class="row"><input type="checkbox" data-l="live7" checked><span class="sw" style="background:#8a3b12;border-radius:50%"></span>Last 7 days<small id="n7"></small></label>
+  <div class="legend"><span>Dot size = fire intensity (FRP, MW)</span></div>
+ </section>
+ <section>
+  <h2>Planning: where fire is likely next season</h2>
+  <label class="row"><input type="checkbox" data-l="prob" checked><span class="sw" style="background:linear-gradient(90deg,#fde68a,#f97316,#b91c1c,#4c0519)"></span>Fire recurrence probability</label>
+  <div class="sub">Opacity <input type="range" min="0" max="100" value="60" data-op="prob" aria-label="Probability layer opacity"></div>
+  <div class="legend" id="lg-prob"></div>
+  <label class="row"><input type="checkbox" data-l="edges"><span class="sw" style="background:#b3261e;height:4px"></span>Firebreak priority on block edges</label>
+  <div class="legend"><span><i style="background:#b3261e"></i>High</span><span><i style="background:#f08c00"></i>Medium</span><span><i style="background:#7da35c"></i>Low</span></div>
+ </section>
+ <section>
+  <h2>Fire history (MODIS 2001–, VIIRS 2012–)</h2>
+  <label class="row"><input type="radio" name="hist" value="none" checked>None</label>
+  <label class="row"><input type="radio" name="hist" value="last">Last burned</label>
+  <label class="row"><input type="radio" name="hist" value="count">How often burned (seasons)</label>
+  <label class="row"><input type="radio" name="hist" value="frpmax">Fire intensity (max FRP)</label>
+  <div class="sub">Opacity <input type="range" min="0" max="100" value="75" data-op="hist" aria-label="History layer opacity"></div>
+  <div class="legend" id="lg-hist"></div>
+ </section>
+ <section>
+  <h2>Project features</h2>
+  <label class="row"><input type="checkbox" data-l="blocks" checked><span class="sw" style="border:2px solid #fff;background:#111"></span>Blocks<small id="c-blocks"></small></label>
+  <label class="row"><input type="checkbox" data-l="subcompartments" checked><span class="sw" style="border:2px solid #4fd1c5"></span>Subcompartments<small id="c-subcompartments"></small></label>
+  <label class="row"><input type="checkbox" data-l="firebreaks" checked><span class="sw" style="background:#ffd400"></span>Firebreaks<small id="c-firebreaks"></small></label>
+  <label class="row"><input type="checkbox" data-l="roads" checked><span class="sw" style="background:#f4f4f4;height:3px;outline:1px solid #555"></span>Roads<small id="c-roads"></small></label>
+  <label class="row"><input type="checkbox" data-l="unplantable"><span class="sw" style="background:#5b8def;opacity:.6"></span>Unplantable areas<small id="c-unplantable"></small></label>
+  <label class="row"><input type="checkbox" id="labels" checked>Labels</label>
+ </section>
+ <section>
+  <h2>Basemap</h2>
+  <label class="row"><input type="radio" name="base" value="hybrid" checked>Satellite hybrid</label>
+  <label class="row"><input type="radio" name="base" value="topo">Topographic</label>
+  <label class="row"><input type="radio" name="base" value="esritopo">Topographic (Esri)</label>
+  <label class="row"><input type="radio" name="base" value="none">Off</label>
+ </section>
+ <section>
+  <h2>Blocks by fire risk: tap a row to zoom</h2>
+  <table id="risk"><thead><tr><th data-k="code">Block</th><th data-k="p_mean">Risk</th><th data-k="pct_high">% high</th><th data-k="burned_seasons_10y">Burnt /10y</th><th data-k="act">Action</th></tr></thead><tbody></tbody></table>
+ </section>
+ <section>
+  <details id="about"><summary>How the prediction works</summary><div id="model"></div></details>
+ </section>
+</aside>
+<div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const map = L.map('map', {zoomControl: true, preferCanvas: true}).setView([7.83, -11.89], 11);
+L.control.scale({imperial: false}).addTo(map);
+const esri = s => `https://server.arcgisonline.com/ArcGIS/rest/services/${s}/MapServer/tile/{z}/{y}/{x}`;
+const bases = {
+  hybrid: L.layerGroup([L.tileLayer(esri('World_Imagery'), {maxZoom: 19, maxNativeZoom: 18, attribution: 'Imagery © Esri, Maxar, Earthstar'}),
+    L.tileLayer(esri('Reference/World_Transportation'), {maxZoom: 19, opacity: .8}),
+    L.tileLayer(esri('Reference/World_Boundaries_and_Places'), {maxZoom: 19})]),
+  topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {maxZoom: 19, maxNativeZoom: 17, attribution: '© OpenTopoMap (CC-BY-SA), © OpenStreetMap'}),
+  esritopo: L.tileLayer(esri('World_Topo_Map'), {maxZoom: 19, maxNativeZoom: 18, attribution: '© Esri'}),
+  none: L.layerGroup()
+};
+let base = bases.hybrid.addTo(map);
+document.querySelectorAll('input[name=base]').forEach(r => r.onchange = () => { map.removeLayer(base); base = bases[r.value].addTo(map); base.bringToBack?.(); });
+
+map.createPane('rast').style.zIndex = 350;
+map.createPane('feat').style.zIndex = 420;
+map.createPane('fire').style.zIndex = 640;
+const layers = {}, labels = [];
+let picked = [];
+const pickable = (props, kind) => e => { picked.push([kind, props]); };
+
+/* ---------- project features ---------- */
+const styles = {
+  blocks: {color: '#ffffff', weight: 2.6, fill: false, opacity: .95},
+  subcompartments: {color: '#4fd1c5', weight: 1.3, fillColor: '#4fd1c5', fillOpacity: .06},
+  firebreaks: {color: '#ffd400', weight: 1, fillColor: '#ffd400', fillOpacity: .75},
+  roads: {color: '#f4f4f4', weight: 2, opacity: .9, dashArray: null},
+  unplantable: {color: '#5b8def', weight: 1, fillColor: '#5b8def', fillOpacity: .35}
+};
+const kindName = {blocks: 'Block', subcompartments: 'Subcompartment', firebreaks: 'Firebreak', roads: 'Road', unplantable: 'Unplantable area'};
+function centroid(g) {
+  const polys = g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates];
+  let best = null, ba = -1;
+  for (const p of polys) { const r = p[0]; let a = 0, x = 0, y = 0;
+    for (let i = 0; i < r.length - 1; i++) { const f = r[i][0] * r[i+1][1] - r[i+1][0] * r[i][1]; a += f; x += (r[i][0] + r[i+1][0]) * f; y += (r[i][1] + r[i+1][1]) * f; }
+    if (Math.abs(a) > ba) { ba = Math.abs(a); best = a ? [y / (3 * a), x / (3 * a)] : [r[0][1], r[0][0]]; } }
+  return best;
+}
+const index = [];
+async function loadFeatures(name) {
+  const r = await fetch(`data/${name}.geojson`); if (!r.ok) return;
+  const gj = await r.json();
+  document.getElementById('c-' + name).textContent = gj.features.length;
+  const lyr = L.geoJSON(gj, {pane: 'feat', style: () => styles[name],
+    onEachFeature: (f, l) => { l.on('click', pickable(f.properties, name)); if (f.properties.code) index.push({code: String(f.properties.code), kind: name, layer: l}); }});
+  layers[name] = lyr;
+  if (name === 'blocks' || name === 'subcompartments') {
+    const cls = name === 'blocks' ? 'bk' : 'sc';
+    gj.features.forEach(f => { const c = centroid(f.geometry); if (!c || !f.properties.code) return;
+      const t = L.tooltip({permanent: true, direction: 'center', className: 'lbl ' + cls, interactive: false, pane: 'fire'}).setLatLng(c).setContent(esc(f.properties.code));
+      labels.push([t, name]);
+      if (name === 'blocks') L.circleMarker(c, {pane: 'fire', radius: 6, color: '#111', weight: 2, fillColor: '#fff', fillOpacity: 1})
+        .on('click', () => zoomTo(String(f.properties.code), 'blocks')).bindTooltip(esc(f.properties.code)).addTo(dots); });
+  }
+  if (document.querySelector(`[data-l=${name}]`).checked) lyr.addTo(map);
+  syncLabels();
+}
+const dots = L.layerGroup();   // block markers so small blocks stay findable when zoomed out
+function syncLabels() {
+  const on = document.getElementById('labels').checked, z = map.getZoom();
+  const showDots = layers.blocks && map.hasLayer(layers.blocks) && z < 13;
+  if (showDots && !map.hasLayer(dots)) dots.addTo(map); else if (!showDots && map.hasLayer(dots)) map.removeLayer(dots);
+  for (const [t, n] of labels) {
+    const show = on && map.hasLayer(layers[n]) && (n === 'blocks' ? z >= 13 : z >= 14);
+    if (show && !map.hasLayer(t)) t.addTo(map); else if (!show && map.hasLayer(t)) map.removeLayer(t);
+  }
+}
+map.on('zoomend', syncLabels);
+document.getElementById('labels').onchange = syncLabels;
+
+/* ---------- grids (history + probability) ---------- */
+let G = null; const grid = {}; const rast = {};
+const PROB = [[.2,'#fde68a'],[.35,'#fbbf24'],[.5,'#f97316'],[.6,'#dc2626'],[.7,'#7f1d1d']];
+const probCls = p => p >= .6 ? 'Very high' : p >= .5 ? 'High' : p >= .35 ? 'Moderate' : p >= .2 ? 'Low' : 'Very low';
+const hex = h => [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
+const ramps = {
+  prob: v => { if (v === 255) return null; const p = v / 250; let c = null; for (const [t, h] of PROB) if (p >= t) c = h; return c; },
+  last: v => v ? (v <= 5 ? '#fde68a' : v <= 10 ? '#fbbf24' : v <= 15 ? '#f97316' : v <= 20 ? '#dc2626' : v <= 25 ? '#991b1b' : '#3b0a0a') : null,
+  count: v => v ? (v === 1 ? '#fef3c7' : v <= 3 ? '#fcd34d' : v <= 6 ? '#f59e0b' : v <= 10 ? '#ea580c' : v <= 15 ? '#b91c1c' : '#450a0a') : null,
+  frpmax: v => v ? (v < 10 ? '#fef08a' : v < 25 ? '#fb923c' : v < 50 ? '#ef4444' : v < 100 ? '#9f1239' : '#3b0764') : null
+};
+const legends = {
+  prob: [['20–35%','#fde68a'],['35–50%','#fbbf24'],['50–60%','#f97316'],['60–70%','#dc2626'],['70%+','#7f1d1d']],
+  last: [['2001–05','#fde68a'],['2006–10','#fbbf24'],['2011–15','#f97316'],['2016–20','#dc2626'],['2021–25','#991b1b'],['2026–27','#3b0a0a']],
+  count: [['1','#fef3c7'],['2–3','#fcd34d'],['4–6','#f59e0b'],['7–10','#ea580c'],['11–15','#b91c1c'],['16+','#450a0a']],
+  frpmax: [['<10 MW','#fef08a'],['10–25','#fb923c'],['25–50','#ef4444'],['50–100','#9f1239'],['100+ MW','#3b0764']]
+};
+const drawLegend = (id, k) => document.getElementById(id).innerHTML = k ? legends[k].map(([t, c]) => `<span><i style="background:${c}"></i>${t}</span>`).join('') : '';
+const merc = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+function raster(key) {
+  if (rast[key]) return rast[key];
+  const {nx, ny, bbox: [w, s, e, n], cell} = G, a = grid[key], f = ramps[key];
+  const cv = document.createElement('canvas'); cv.width = nx; cv.height = ny;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(nx, ny), my0 = merc(n), my1 = merc(s);
+  const lut = new Array(256).fill(0).map((_, v) => { const c = f(v); return c ? hex(c) : null; });
+  for (let row = 0; row < ny; row++) {           // resample rows from lat/lon grid to Web Mercator
+    const lat = Math.atan(Math.sinh(my0 + (my1 - my0) * (row + .5) / ny)) * 180 / Math.PI;
+    const gy = Math.min(ny - 1, Math.max(0, Math.floor((n - lat) / cell)));
+    for (let x = 0; x < nx; x++) { const c = lut[a[gy * nx + x]]; if (!c) continue; const o = (row * nx + x) * 4;
+      img.data[o] = c[0]; img.data[o+1] = c[1]; img.data[o+2] = c[2]; img.data[o+3] = 255; }
+  }
+  ctx.putImageData(img, 0, 0);
+  return rast[key] = L.imageOverlay(cv.toDataURL(), [[s, w], [n, e]], {pane: 'rast', opacity: .7, interactive: false});
+}
+const op = {prob: .6, hist: .75};
+let histKey = 'none';
+function setHist(k) { if (histKey !== 'none' && rast[histKey]) map.removeLayer(rast[histKey]); histKey = k;
+  if (k !== 'none' && G) raster(k).setOpacity(op.hist).addTo(map); drawLegend('lg-hist', k === 'none' ? null : k); }
+document.querySelectorAll('input[name=hist]').forEach(r => r.onchange = () => setHist(r.value));
+document.querySelectorAll('[data-op]').forEach(s => s.oninput = () => { const k = s.dataset.op; op[k] = s.value / 100;
+  if (k === 'prob' && rast.prob) rast.prob.setOpacity(op.prob); if (k === 'hist' && rast[histKey]) rast[histKey].setOpacity(op.hist); });
+function cellAt(ll) { if (!G) return null; const {nx, ny, bbox: [w, , , n], cell} = G;
+  const x = Math.floor((ll.lng - w) / cell), y = Math.floor((n - ll.lat) / cell);
+  if (x < 0 || y < 0 || x >= nx || y >= ny) return null; const i = y * nx + x;
+  return Object.fromEntries(G.order.map(k => [k, grid[k][i]])); }
+async function loadGrids() {
+  const [m, b] = await Promise.all([fetch('data/grids.json').then(r => r.json()), fetch('data/grids.bin').then(r => r.arrayBuffer())]);
+  G = m; const sz = m.nx * m.ny; m.order.forEach((k, i) => grid[k] = new Uint8Array(b, i * sz, sz));
+  layers.prob = raster('prob'); if (document.querySelector('[data-l=prob]').checked) layers.prob.addTo(map);
+  drawLegend('lg-prob', 'prob');
+  const mt = m.metrics;
+  document.getElementById('model').innerHTML = `
+    <p>Each ~250 m cell gets the probability of at least one satellite fire detection during the <b>${m.season_now - 1}–${String(m.season_now).slice(2)} dry season</b> (July–June).</p>
+    <p>It is a logistic model trained on ${m.n_detections.toLocaleString()} NASA FIRMS detections. It uses how often each cell burned in the VIIRS era (${m.seasons_viirs.join('–')}), fire-proneness of the surrounding 2 km, MODIS history (${m.seasons_modis.join('–')}), last season's burns and seasons since the last fire.</p>
+    <p><b>Back-test:</b> trained without season ${mt.validated_on_season - 1}–${String(mt.validated_on_season).slice(2)} and then asked to predict it, AUC ${mt.auc}. ${Math.round(mt.base_rate * 100)}% of cells burned that season. Of the riskiest fifth of cells, ${Math.round(mt.burn_rate_top20 * 100)}% burned, against ${Math.round(mt.burn_rate_bottom20 * 100)}% of the safest fifth.</p>
+    ${m.seasons_missing.length ? `<p><b>Data gap:</b> NASA has not yet published the yearly archive for season(s) ${m.seasons_missing.join(', ')}, so they are left out. The prediction leans on earlier seasons until a FIRMS key backfills them (see README).</p>` : ''}
+    <p><b>Limits:</b> satellites miss small, cool or cloud-covered fires, so treat values as a lower bound. VIIRS pixels are 375 m, so the map shows where fire pressure is, not exact fire lines. Rebuilt daily; last ${esc(m.built)}.</p>`;
+}
+
+/* ---------- block risk table + edges ---------- */
+let risk = {}, sortK = 'p_mean', sortDir = -1;
+const act = r => r.p_mean >= .5 || r.pct_high >= 50 ? 3 : r.p_mean >= .35 || r.pct_high >= 20 ? 2 : 1;
+const actTxt = ['', 'Low: maintain', 'Check edges', 'Priority firebreak'];
+function drawRisk() {
+  const rows = Object.entries(risk).map(([code, r]) => ({code, ...r, act: act(r)}));
+  rows.sort((a, b) => (a[sortK] > b[sortK] ? 1 : a[sortK] < b[sortK] ? -1 : 0) * sortDir);
+  document.querySelector('#risk tbody').innerHTML = rows.map(r => `<tr class="click" data-code="${esc(r.code)}"><td>${esc(r.code)}${r.now ? ' 🔥' : ''}</td><td>${Math.round(r.p_mean * 100)}%</td><td>${r.pct_high}</td><td>${r.burned_seasons_10y}</td><td><span class="tag t${r.act}">${actTxt[r.act]}</span></td></tr>`).join('');
+}
+document.querySelectorAll('#risk th').forEach(th => th.onclick = () => { const k = th.dataset.k; sortDir = sortK === k ? -sortDir : (k === 'code' ? 1 : -1); sortK = k; drawRisk(); });
+document.querySelector('#risk tbody').onclick = e => { const tr = e.target.closest('tr'); if (tr) zoomTo(tr.dataset.code, 'blocks'); };
+async function loadRisk() {
+  const r = await fetch('data/block_risk.json'); if (r.ok) { risk = await r.json(); drawRisk(); }
+  const e = await fetch('data/priority_edges.geojson'); if (!e.ok) return;
+  const col = {3: '#b3261e', 2: '#f08c00', 1: '#7da35c'};
+  layers.edges = L.geoJSON(await e.json(), {pane: 'feat', style: f => ({color: col[f.properties.p], weight: f.properties.p === 3 ? 6 : 4, opacity: .95, lineCap: 'butt'}),
+    onEachFeature: (f, l) => l.on('click', pickable({block: f.properties.block, priority: ['', 'Low', 'Medium', 'High'][f.properties.p]}, 'edge'))});
+  if (document.querySelector('[data-l=edges]').checked) layers.edges.addTo(map);
+}
+
+/* ---------- live fires ---------- */
+const sensors = {M: 'MODIS (Aqua/Terra)', S: 'VIIRS S-NPP', N: 'VIIRS NOAA-20', J: 'VIIRS NOAA-21'};
+let liveData = null;
+function ageH(d, t) { return (Date.now() - Date.parse(`${d}T${t.slice(0,2)}:${t.slice(2)}:00Z`)) / 3.6e6; }
+function drawLive() {
+  if (!liveData) return;
+  ['live24', 'live7'].forEach(k => { if (layers[k]) map.removeLayer(layers[k]); layers[k] = L.layerGroup(); });
+  let n24 = 0, n7 = 0, inBlk = 0;
+  for (const p of liveData.points) {
+    const [lat, lon, date, time, sen, conf, frp, dn, blk, km] = p, h = ageH(date, time), recent = h <= 24;
+    recent ? n24++ : n7++; if (blk && km === 0) inBlk++;
+    const m = L.circleMarker([lat, lon], {pane: 'fire', radius: 4 + Math.min(10, Math.sqrt(frp) * 1.3), color: '#fff', weight: 1,
+      fillColor: recent ? (h <= 6 ? '#ff2a00' : '#ff7a00') : '#8a3b12', fillOpacity: .9});
+    m.bindPopup(`<div class="pp"><h3>${recent ? 'Active fire' : 'Fire detection'}: ${h < 48 ? Math.round(h) + ' h ago' : Math.round(h / 24) + ' days ago'}</h3>
+      <div><span>Detected</span><span>${esc(date)} ${esc(time.slice(0,2))}:${esc(time.slice(2))} UTC</span></div>
+      <div><span>Satellite</span><span>${esc(sensors[sen] || sen)}</span></div>
+      <div><span>Intensity (FRP)</span><span>${esc(frp)} MW</span></div><div><span>Confidence</span><span>${esc(conf)}</span></div>
+      <div><span>Block</span><span>${blk ? esc(blk) + (km ? ` (${esc(km)} km outside)` : ' (inside)') : 'none within 3 km'}</span></div></div>`);
+    m.addTo(layers[recent ? 'live24' : 'live7']);
+  }
+  ['live24', 'live7'].forEach(k => { if (document.querySelector(`[data-l=${k}]`).checked) layers[k].addTo(map); });
+  document.getElementById('n24').textContent = n24; document.getElementById('n7').textContent = n7;
+  const upd = Date.parse(liveData.updated.replace('Z', ':00Z')), age = (Date.now() - upd) / 6e4;
+  document.getElementById('status').innerHTML = `<span class="dot ${age > 150 ? 'stale' : ''}"></span>Live · fire data updated <b>${age < 60 ? Math.round(age) + ' min' : Math.round(age / 60) + ' h'} ago</b><br>${n24} detections in 24 h, ${n24 + n7} in 7 days · <b>${inBlk}</b> inside blocks`;
+}
+async function loadLive() {
+  try { const r = await fetch('data/live.json?t=' + Date.now(), {cache: 'no-store'}); liveData = await r.json(); drawLive(); }
+  catch (e) { document.getElementById('status').innerHTML = '<span class="dot err"></span>Could not load live fire data. Retrying in 5 min.'; }
+}
+setInterval(loadLive, 5 * 60 * 1000);
+setInterval(() => location.reload(), 60 * 60 * 1000);   // pick up daily model rebuild + geometry changes
+
+/* ---------- toggles, search, popups ---------- */
+document.querySelectorAll('input[data-l]').forEach(c => c.onchange = () => { const l = layers[c.dataset.l]; if (!l) return;
+  c.checked ? l.addTo(map) : map.removeLayer(l); syncLabels(); });
+function zoomTo(code, kind) { const hit = index.find(i => i.code === code && (!kind || i.kind === kind)); if (!hit) return;
+  map.fitBounds(hit.layer.getBounds(), {maxZoom: 16, padding: [30, 30]}); hit.layer.setStyle({weight: 5}); setTimeout(() => hit.layer.setStyle(styles[hit.kind]), 2500);
+  document.body.classList.remove('open'); }
+const sIn = document.getElementById('search'), sOut = document.getElementById('results');
+sIn.oninput = () => { const q = sIn.value.trim().toLowerCase();
+  sOut.innerHTML = q ? index.filter(i => i.code.toLowerCase().includes(q) && (i.kind === 'blocks' || i.kind === 'subcompartments')).slice(0, 8)
+    .map(i => `<button data-code="${esc(i.code)}" data-kind="${i.kind}">${esc(i.code)} <small style="color:var(--mute)">${kindName[i.kind]}</small></button>`).join('') || '<small>No match</small>' : ''; };
+sOut.onclick = e => { const b = e.target.closest('button'); if (b) zoomTo(b.dataset.code, b.dataset.kind); };
+const fmtProp = (k, v) => `<div><span>${esc(k)}</span><span>${esc(v)}</span></div>`;
+map.on('click', e => {
+  const c = cellAt(e.latlng); let h = '';
+  for (const [kind, p] of picked) {
+    h += `<h3>${kind === 'edge' ? 'Block edge' : kindName[kind]}${p.code ? ': ' + esc(p.code) : ''}</h3>` + Object.entries(p).filter(([k]) => k !== 'code').map(([k, v]) => fmtProp(k, v)).join('');
+    if (kind === 'blocks' && risk[p.code]) { const r = risk[p.code]; h += fmtProp('Mean fire probability', Math.round(r.p_mean * 100) + '%') + fmtProp('Area at high risk', r.pct_high + '%') + fmtProp('Seasons burnt (last 10)', r.burned_seasons_10y) + fmtProp('Advice', actTxt[act(r)]); }
+    h += '<hr>';
+  }
+  picked = [];
+  if (c) { const p = c.prob / 250;
+    h += `<h3>This spot (~250 m cell)</h3>` + fmtProp('Fire next season', `${Math.round(p * 100)}% · ${probCls(p)}`) +
+      fmtProp('Last burned', c.last ? `${2000 + c.last - 1}–${String(2000 + c.last).slice(2)} season` : 'No detection since 2001') +
+      fmtProp('Seasons burned since 2001', c.count) + fmtProp('Max intensity', c.frpmax ? c.frpmax + ' MW' : '–') + (c.now ? fmtProp('This season', 'Already burned') : ''); }
+  if (h) L.popup({maxWidth: 300}).setLatLng(e.latlng).setContent(`<div class="pp">${h}</div>`).openOn(map);
+});
+const tg = document.getElementById('toggle');
+tg.onclick = () => { const o = document.body.classList.toggle('open'); tg.setAttribute('aria-expanded', o); tg.textContent = o ? 'Map' : 'Layers'; };
+
+(async () => {
+  await Promise.all(['unplantable', 'subcompartments', 'firebreaks', 'roads', 'blocks'].map(loadFeatures));
+  map.invalidateSize();
+  if (layers.blocks) map.fitBounds(layers.blocks.getBounds(), {padding: [20, 20], animate: false});
+  await Promise.all([loadGrids().catch(() => {}), loadRisk().catch(() => {}), loadLive()]);
+  for (const k of ['blocks', 'firebreaks', 'roads']) layers[k]?.bringToFront?.();
+})();
+}
+</script>
+</body>
+</html>
