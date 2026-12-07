@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "17 * * * *"      # every hour at :17 UTC (FIRMS NRT updates continuously)
   workflow_dispatch:
+    inputs:
+      rebuild:
+        description: "Also backfill and rebuild the recurrence model"
+        type: boolean
+        default: true
   push:
     branches: [main]
     paths-ignore: ["data/live.json", "data/fire_nrt.csv"]
@@ -37,7 +42,7 @@ jobs:
         env:
           FIRMS_MAP_KEY: ${{ secrets.FIRMS_MAP_KEY }}
         run: |
-          if [ "${{ github.event_name }}" != "schedule" ] || [ "$(date -u +%H)" = "02" ]; then
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.rebuild }}" = "true" ] || [ "$(date -u +%H)" = "02" ]; then
             python scripts/backfill_api.py
             python scripts/build_model.py
           else
