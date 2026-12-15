@@ -1,6 +1,8 @@
-ï»¿# Buffalo fire map
+# Project fire maps: Buffalo, Colobus, Akwaaba
 
-A live fire occurrence, history and recurrence-risk map for every Project Buffalo block. It's a static site on GitHub Pages, refreshed every hour by a GitHub Action.
+A live fire occurrence, history and recurrence-risk map for every block of Project Buffalo (Sierra Leone), Colobus and Akwaaba (Ghana). One link, with a project switcher at the top of the panel; `?p=buffalo`, `?p=colobus` or `?p=akwaaba` opens a project directly. It's a static site on GitHub Pages, refreshed every hour.
+
+Projects are listed in `projects.json` (Chameleon project id, map extent, FIRMS archive countries). Each project's data lives in `data/<slug>/`, and every script works on the project named in the `PROJECT` environment variable.
 
 ## What's on the map
 | Group | Layer | Source | Refresh |
@@ -30,7 +32,7 @@ After that the job runs hourly at :17 UTC. GitHub can delay scheduled runs by 5Ã
 * Limits: satellites miss small, cool or cloud-covered fires. VIIRS pixels are 375 m, so the map shows fire pressure zones, not exact fire lines. Use the edge layer together with field knowledge.
 
 ## Updating project geometry
-The project layers follow Chameleon (rb-core) automatically. A Claude scheduled task on the planning laptop runs every hour. It asks Chameleon for a fingerprint of every block, subcompartment, firebreak, road and unplantable area, fetches only the features that were added, edited or removed (`scripts/geom_sync.py`), then commits them here. The push redeploys the map and rebuilds the firebreak priorities. The task runs only while the Claude app is open on that computer; if it was closed, the task catches up on the next launch. `data/geom_state.json` holds the fingerprint of each published feature.
+The project layers of all three projects follow Chameleon (rb-core) automatically. A Claude scheduled task on the planning laptop runs every hour. It asks Chameleon for a fingerprint of every block, subcompartment, firebreak, road and unplantable area, fetches only the features that were added, edited or removed (`scripts/geom_sync.py`), then commits them here. The push redeploys the map and rebuilds the firebreak priorities. The task runs only while the Claude app is open on that computer; if it was closed, the task catches up on the next launch. `data/<slug>/geom_state.json` holds the fingerprint of each published feature.
 
 ## Files
 `index.html` is the map (Leaflet). `scripts/update_nrt.py` runs hourly. `scripts/backfill_api.py` and `scripts/build_model.py` run daily. `scripts/fetch_history.py` is a one-off archive download. `.github/workflows/update.yml` is the schedule.

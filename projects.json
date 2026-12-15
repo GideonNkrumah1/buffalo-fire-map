@@ -1,0 +1,8 @@
+[
+  {"slug": "buffalo", "name": "Buffalo", "id": "63bf09c7-9152-43a1-a382-125901e249a9",
+   "bbox": [-12.52, 7.20, -11.25, 8.45], "countries": ["Sierra_Leone"]},
+  {"slug": "colobus", "name": "Colobus", "id": "872eb913-1584-4232-8806-9b174f747eea",
+   "bbox": [0.27, 7.77, 0.54, 8.07], "countries": ["Ghana", "Togo"]},
+  {"slug": "akwaaba", "name": "Akwaaba", "id": "00c76d9a-291c-43fa-b4ef-93ed9c20cb1f",
+   "bbox": [-3.16, 5.94, -2.01, 6.85], "countries": ["Ghana"]}
+]

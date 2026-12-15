@@ -1,4 +1,4 @@
-"""Keeps the project layers in data/*.geojson in step with Chameleon (rb-core), fetching only what changed.
+﻿"""Keeps the project layers in data/*.geojson in step with Chameleon (rb-core), fetching only what changed.
 
 Chameleon is reachable only through Claude's connector, so a Claude scheduled task drives this script.
 Every query below returns ONE cell of JSON; save that cell, exactly as returned, to the named file in work/.
@@ -17,15 +17,14 @@ A feature's fingerprint is md5(md5(base64 TWKB) || attrs json). Features are gro
 the first hex digit of their id; a bucket's fingerprint is md5 of "id:fp" joined by "," in byte order of id.
 """
 import ast, base64, glob, hashlib, json, os, sys
-from common import DATA
+from common import DATA, P, ROOT
 from build_geometry import twkb
 
-ROOT = os.path.dirname(DATA)
-WORK = os.path.join(ROOT, "work")
+WORK = os.path.join(ROOT, "work", P["slug"])
 STATE = os.path.join(DATA, "geom_state.json")
 NAMES = {"block": "blocks", "subcomp": "subcompartments", "firebreak": "firebreaks", "road": "roads",
          "unplantable": "unplantable"}
-PROJECT = "63bf09c7-9152-43a1-a382-125901e249a9"  # Project Buffalo
+PROJECT = P["id"]
 
 U = f"""WITH p AS (SELECT '{PROJECT}'::uuid AS pid),
 u AS (
@@ -98,6 +97,12 @@ def cmd_diff():
         sys.exit("fp.json is empty or missing: the fingerprint query did not run or returned nothing. Stop.")
     if not ch:
         print("NO_CHANGE"); return
+    if not load_state() or len(ch) > 40:  # first load or most of the project changed: fetch whole buckets
+        json.dump({"need": [], "gone": [], "buckets": ch}, open(os.path.join(WORK, "plan.json"), "w"))
+        write_fetch("bk IN (" + ",".join("'" + k + "'" for k in ch) + ")")
+        print(f"FETCH (whole buckets: {len(ch)}) -> skip ids and plan; run work/fetch.sql for __K__ = 0,1,2,... "
+              f"saving work/fetch_K.json until the cell is null, then apply")
+        return
     groups = [ch[i:i + 8] for i in range(0, len(ch), 8)]
     for n, g in enumerate(groups):
         lst = ",".join("'" + k + "'" for k in g)
@@ -123,13 +128,27 @@ def cmd_plan():
     json.dump({"need": need, "gone": gone}, open(os.path.join(WORK, "plan.json"), "w"))
     if not need:
         print(f"APPLY_ONLY: {len(gone)} removed"); return
-    lst = ",".join("'" + i + "'" for i in need)
-    write("fetch.sql", U + f""",
-w AS (SELECT l, id, md5(g) m, a, g FROM u WHERE left(id,8) IN ({lst})),
-c AS (SELECT *, floor(sum(length(g)+length(a)+80) OVER (ORDER BY l, id COLLATE "C") / 30000)::int k FROM w)
-SELECT json_agg(json_build_array(l, id, m, a, g) ORDER BY l, id COLLATE "C") FROM c WHERE k = __K__""")
+    write_fetch("left(id,8) IN (" + ",".join("'" + i + "'" for i in need) + ")")
     print(f"FETCH: {len(need)} new/changed, {len(gone)} removed -> run work/fetch.sql for __K__ = 0,1,2,... "
           f"saving work/fetch_K.json until the cell is null")
+
+
+def cmd_bulk():
+    """Full reload of every feature (first load of a project): no fingerprint step needed."""
+    for f in glob.glob(os.path.join(WORK, "*")):
+        os.remove(f)
+    allb = [f"{l}:{h}" for l in NAMES for h in "0123456789abcdef"]
+    write("plan.json", json.dumps({"need": [], "gone": [], "buckets": allb}))
+    write_fetch("true")
+    print("FETCH (everything) -> run work/fetch.sql for __K__ = 0,1,2,... saving work/fetch_K.json until the cell "
+          "is null, then apply")
+
+
+def write_fetch(where):
+    write("fetch.sql", U + f""",
+w AS (SELECT l, id, md5(g) m, a, g FROM v JOIN u USING (l, id) WHERE {where}),
+c AS (SELECT *, floor(sum(length(g)+length(a)+80) OVER (ORDER BY l, id COLLATE "C") / 30000)::int k FROM w)
+SELECT json_agg(json_build_array(l, id, m, a, g) ORDER BY l, id COLLATE "C") FROM c WHERE k = __K__""")
 
 
 def cmd_apply():
@@ -147,7 +166,12 @@ def cmd_apply():
         sys.exit(f"{len(missing)} features missing from fetch_*.json (e.g. {missing[0]}). Run the remaining "
                  f"fetch chunks. Nothing was written.")
     state = load_state()
-    layers = {l: json.load(open(os.path.join(DATA, n + ".geojson"), encoding="utf-8")) for l, n in NAMES.items()}
+    if plan.get("buckets"):  # whole-bucket fetch: anything in those buckets that did not come back is gone
+        bks = set(plan["buckets"])
+        plan["gone"] = [fid for fid, (l, _) in state.items() if f"{l}:{fid[0]}" in bks and fid not in rows]
+    empty = {"type": "FeatureCollection", "features": []}
+    layers = {l: json.load(open(p, encoding="utf-8")) if os.path.exists(p := os.path.join(DATA, n + ".geojson"))
+              else dict(empty, features=[]) for l, n in NAMES.items()}
     index = {l: {f["id"]: i for i, f in enumerate(fc["features"])} for l, fc in layers.items()}
     counts = {}
     drop = set(plan["gone"]) | {fid for fid in rows if fid in state and state[fid][0] != rows[fid][0]}
@@ -169,7 +193,7 @@ def cmd_apply():
         state[fid] = [l, fp(m, a)]
     for l, fc in layers.items():
         fc["features"] = [f for f in fc["features"] if f is not None]
-        if l in counts:
+        if l in counts or not os.path.exists(os.path.join(DATA, NAMES[l] + ".geojson")):
             json.dump(fc, open(os.path.join(DATA, NAMES[l] + ".geojson"), "w"), separators=(",", ":"))
     json.dump(state, open(STATE, "w"), separators=(",", ":"), sort_keys=True)
     live = cell(os.path.join(WORK, "fp.json")) or {}
@@ -194,4 +218,4 @@ def cmd_init(src):
 
 if __name__ == "__main__":
     c = sys.argv[1]
-    {"fp-sql": cmd_fp_sql, "diff": cmd_diff, "plan": cmd_plan, "apply": cmd_apply}.get(c, lambda: cmd_init(sys.argv[2]))()
+    {"fp-sql": cmd_fp_sql, "diff": cmd_diff, "plan": cmd_plan, "apply": cmd_apply, "bulk": cmd_bulk}.get(c, lambda: cmd_init(sys.argv[2]))()

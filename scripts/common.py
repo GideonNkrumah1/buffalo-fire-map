@@ -1,11 +1,15 @@
-"""Shared settings for the Buffalo fire map pipeline (stdlib + numpy only)."""
+"""Shared settings for the fire map pipeline (stdlib + numpy only).
+The project comes from the PROJECT environment variable (a slug in projects.json; default buffalo)."""
 import csv, io, json, os, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, "data")
+PROJECTS = json.load(open(os.path.join(ROOT, "projects.json"), encoding="utf-8"))
+P = next(p for p in PROJECTS if p["slug"] == os.environ.get("PROJECT", "buffalo"))
+DATA = os.path.join(ROOT, "data", P["slug"])
+os.makedirs(DATA, exist_ok=True)
 
-# Project Buffalo block extent (from rb-core planning_block) + ~11 km buffer
-BBOX = (-12.52, 7.20, -11.25, 8.45)  # west, south, east, north
+# Project block extent (from rb-core planning_block) + ~11 km buffer
+BBOX = tuple(P["bbox"])  # west, south, east, north
 
 FIELDS = ["lat", "lon", "date", "time", "sensor", "conf", "frp", "dn"]
 SENSOR_CODE = {"MODIS": "M", "VIIRS_SNPP": "S", "VIIRS_NOAA20": "N", "VIIRS_NOAA21": "J"}
