@@ -1,0 +1,43 @@
+name: Merge geometry from the cloud sync
+
+# The hourly cloud sync (a Claude scheduled task) pushes Chameleon geometry changes to the
+# branch claude/geometry-sync when it may not push to main. This copies that branch's
+# data/<slug> geometry files onto main and starts the deploy.
+on:
+  push:
+    branches: ["claude/geometry-sync"]
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: fire-map-merge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Copy geometry files from the sync branch
+        run: |
+          git config user.name "fire-map-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch -q origin claude/geometry-sync
+          files=$(git ls-tree -r --name-only origin/claude/geometry-sync -- data | grep -E '^data/[a-z0-9_-]+/((blocks|subcompartments|firebreaks|roads|unplantable)\.geojson|geom_state\.json)$' || true)
+          [ -n "$files" ] && git checkout origin/claude/geometry-sync -- $files
+          git add data
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          msg=$(git log -1 --format=%s origin/claude/geometry-sync)
+          git commit -q -m "$msg"
+          for i in 1 2 3; do git push -q && break; git pull -q --rebase; done
+          echo "pushed=1" >> "$GITHUB_ENV"
+      - name: Deploy (pushes made with the workflow token do not start other workflows)
+        if: env.pushed == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run update.yml -R ${{ github.repository }} -f rebuild=true
