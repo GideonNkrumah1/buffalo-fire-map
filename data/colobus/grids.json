@@ -30,23 +30,39 @@
  ],
  "metrics": {
   "validated_on_season": 2025,
-  "auc": 0.721,
-  "top10pct_capture": 0.146,
+  "auc": 0.726,
+  "auc_history_only": 0.721,
+  "auc_with_landscape": 0.726,
+  "landscape_used": true,
+  "top10pct_capture": 0.148,
   "base_rate": 0.4571,
-  "mean_pred": 0.4788,
-  "burn_rate_top20": 0.668,
-  "burn_rate_bottom20": 0.164,
-  "burn_rate_high": 0.629,
-  "burn_rate_low": 0.21
+  "mean_pred": 0.4789,
+  "burn_rate_top20": 0.67,
+  "burn_rate_bottom20": 0.151,
+  "burn_rate_high": 0.628,
+  "burn_rate_low": 0.206,
+  "season_check": {
+   "season": 2027,
+   "cells_burned": 190,
+   "pct_in_top20": 72.6,
+   "pct_in_bottom40": 3.2
+  }
  },
  "coef": [
-  -1.6865,
-  1.5079,
-  0.5897,
-  0.8723,
-  0.1997,
-  -0.1117,
-  1.3047
+  -3.1961,
+  1.4888,
+  0.6568,
+  0.6251,
+  0.1957,
+  -0.0843,
+  1.1647,
+  1.2622,
+  1.7273,
+  1.3404,
+  -1.2971,
+  0.451,
+  0.3017,
+  0.2276
  ],
  "features": [
   "intercept",
@@ -55,8 +71,15 @@
   "modis_freq",
   "burned_last",
   "seasons_since",
-  "recent3"
+  "recent3",
+  "tree_cover",
+  "grass_shrub",
+  "cropland",
+  "settlement_2km",
+  "water",
+  "slope",
+  "elevation"
  ],
- "built": "2026-12-16T11:09Z",
+ "built": "2026-12-16T11:28Z",
  "n_detections": 27396
 }

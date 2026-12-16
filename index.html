@@ -42,7 +42,7 @@ h2{font-size:13px;font-weight:600;color:var(--mute);margin:0 0 8px;letter-spacin
 .legend i{width:12px;height:12px;border-radius:2px;display:inline-block}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th{font-weight:600;color:var(--mute);text-align:right;padding:4px 3px;cursor:pointer;white-space:nowrap}
-th:first-child,td:first-child{text-align:left}
+th:first-child,td:first-child{text-align:left;white-space:nowrap}
 td{padding:5px 3px;text-align:right;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
 tr.click{cursor:pointer}tr.click:hover td{background:var(--chip)}
 .tag{display:inline-block;padding:1px 6px;border-radius:9px;font-size:12px;font-weight:600;white-space:nowrap}
@@ -58,6 +58,10 @@ summary{cursor:pointer;color:var(--ink);font-weight:600}
 .hide-sc .lbl.sc,.hide-blk .lbl.bk{display:none}
 .leaflet-image-layer{image-rendering:pixelated}
 #toggle{display:none}
+.check{font-size:14px;color:var(--mute)}.check b{color:var(--ink)}
+.cbar{display:flex;height:14px;border-radius:4px;overflow:hidden;margin:6px 0 4px;background:var(--line)}
+.cbar i{display:block;height:100%}
+.btn{display:inline-flex;align-items:center;min-height:38px;padding:0 14px;margin-top:8px;border:1px solid var(--line);border-radius:8px;background:var(--chip);color:var(--ink);font:600 14px Barlow,sans-serif;cursor:pointer}
 .proj{display:flex;gap:4px;margin:0 0 10px;padding:3px;background:var(--chip);border-radius:10px}
 .proj button{flex:1;min-height:36px;border:0;border-radius:8px;background:none;color:var(--ink);font:600 14px Barlow,sans-serif;cursor:pointer}
 .proj button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
@@ -122,9 +126,14 @@ summary{cursor:pointer;color:var(--ink);font-weight:600}
   <label class="row"><input type="radio" name="base" value="esritopo">Topographic (Esri)</label>
   <label class="row"><input type="radio" name="base" value="none">Off</label>
  </section>
+ <section id="checksec" hidden>
+  <h2>Is the forecast working this season?</h2>
+  <div class="check" id="check"></div>
+ </section>
  <section>
   <h2>Blocks by fire risk: tap a row to zoom</h2>
-  <table id="risk"><thead><tr><th data-k="code">Block</th><th data-k="p_mean">Risk</th><th data-k="pct_high">% high</th><th data-k="burned_seasons_10y">Burnt /10y</th><th data-k="act">Action</th></tr></thead><tbody></tbody></table>
+  <table id="risk"><thead><tr><th data-k="code">Block</th><th data-k="rank" title="1 = riskiest block in this project">Rank</th><th data-k="p_mean">Risk</th><th data-k="pct_high">% high</th><th data-k="burned_seasons_10y">Burnt /10y</th><th data-k="act">Action</th></tr></thead><tbody></tbody></table>
+  <button class="btn" id="csv">Download field check list (CSV)</button>
  </section>
  <section>
   <details id="about"><summary>How the prediction works</summary><div id="model"></div></details>
@@ -266,34 +275,62 @@ async function loadGrids() {
   G = m; const sz = m.nx * m.ny; m.order.forEach((k, i) => grid[k] = new Uint8Array(b, i * sz, sz));
   layers.prob = raster('prob'); if (document.querySelector('[data-l=prob]').checked) layers.prob.addTo(map);
   drawLegend('lg-prob', 'prob');
-  const mt = m.metrics;
+  const mt = m.metrics, sc = mt.season_check, land = m.features.includes('tree_cover');
+  if (sc && sc.cells_burned >= 20) {
+    document.getElementById('checksec').hidden = false;
+    document.getElementById('check').innerHTML = `So far this season (${sc.season - 1}–${String(sc.season).slice(2)}), satellites saw fire in <b>${sc.cells_burned.toLocaleString()}</b> cells. <b>${Math.round(sc.pct_in_top20)}%</b> of them fell in the fifth of the land the forecast rated riskiest; with no skill it would be 20%.
+      <div class="cbar" role="img" aria-label="${Math.round(sc.pct_in_top20)}% of this season's burned cells were in the riskiest fifth of land"><i style="width:${sc.pct_in_top20}%;background:#b3261e"></i><i style="width:${100 - sc.pct_in_top20 - sc.pct_in_bottom40}%;background:#f08c00"></i><i style="width:${sc.pct_in_bottom40}%;background:#7da35c"></i></div>
+      <span style="font-size:13px">Red: riskiest fifth · orange: middle · green: safest 40% (${Math.round(sc.pct_in_bottom40)}% of burns). Updated daily.</span>`;
+  }
   document.getElementById('model').innerHTML = `
     <p>Each ~250 m cell gets the probability of at least one satellite fire detection during the <b>${m.season_now - 1}–${String(m.season_now).slice(2)} dry season</b> (July–June).</p>
-    <p>It is a logistic model trained on ${m.n_detections.toLocaleString()} NASA FIRMS detections. It uses how often each cell burned in the VIIRS era (${m.seasons_viirs.join('–')}), fire-proneness of the surrounding 2 km, MODIS history (${m.seasons_modis.join('–')}), last season's burns and seasons since the last fire.</p>
+    <p>It is a logistic model trained on ${m.n_detections.toLocaleString()} NASA FIRMS detections. It uses how often each cell burned in the VIIRS era (${m.seasons_viirs.join('–')}), fire-proneness of the surrounding 2 km, MODIS history (${m.seasons_modis.join('–')}), last season's burns and seasons since the last fire${land ? ', plus land cover (ESA WorldCover 2021), nearby settlement, slope and elevation (Copernicus DEM)' : ''}.</p>
+    ${mt.auc_with_landscape != null ? `<p><b>Landscape predictors:</b> tested every rebuild. With them the back-test AUC is ${mt.auc_with_landscape}, without ${mt.auc_history_only}; the map uses ${land ? 'them' : 'fire history only'}. Fire history already carries most of what land cover and terrain explain.</p>` : ''}
+    <p>Where every block is low risk (as at Akwaaba), use the <b>Rank</b> column: it orders blocks against each other.</p>
     <p><b>Back-test:</b> trained without season ${mt.validated_on_season - 1}–${String(mt.validated_on_season).slice(2)} and then asked to predict it, AUC ${mt.auc}. ${Math.round(mt.base_rate * 100)}% of cells burned that season. Of the riskiest fifth of cells, ${Math.round(mt.burn_rate_top20 * 100)}% burned, against ${Math.round(mt.burn_rate_bottom20 * 100)}% of the safest fifth.</p>
     ${m.seasons_missing.length ? `<p><b>Data gap:</b> NASA has not yet published the yearly archive for season(s) ${m.seasons_missing.join(', ')}, so they are left out. The prediction leans on earlier seasons until a FIRMS key backfills them (see README).</p>` : ''}
-    <p><b>Limits:</b> satellites miss small, cool or cloud-covered fires, so treat values as a lower bound. VIIRS pixels are 375 m, so the map shows where fire pressure is, not exact fire lines. Rebuilt daily; last ${esc(m.built)}.</p>`;
+    <p><b>Limits:</b> satellites miss small, cool or cloud-covered fires, so treat values as a lower bound. VIIRS pixels are 375 m, so the map shows where fire pressure is, not exact fire lines. Wind, fuel load and existing breaks are not in the model: check priority edges in the field (download the field check list above). Rebuilt daily; last ${esc(m.built)}.</p>`;
 }
 
 /* ---------- block risk table + edges ---------- */
 let risk = {}, sortK = 'p_mean', sortDir = -1;
 const act = r => r.p_mean >= .5 || r.pct_high >= 50 ? 3 : r.p_mean >= .35 || r.pct_high >= 20 ? 2 : 1;
 const actTxt = ['', 'Low: maintain', 'Check edges', 'Priority firebreak'];
-function drawRisk() {
+function riskRows() {
   const rows = Object.entries(risk).map(([code, r]) => ({code, ...r, act: act(r)}));
-  rows.sort((a, b) => (a[sortK] > b[sortK] ? 1 : a[sortK] < b[sortK] ? -1 : 0) * sortDir);
-  document.querySelector('#risk tbody').innerHTML = rows.map(r => `<tr class="click" data-code="${esc(r.code)}"><td>${esc(r.code)}${r.now ? ' 🔥' : ''}</td><td>${Math.round(r.p_mean * 100)}%</td><td>${r.pct_high}</td><td>${r.burned_seasons_10y}</td><td><span class="tag t${r.act}">${actTxt[r.act]}</span></td></tr>`).join('');
+  [...rows].sort((a, b) => b.p_mean - a.p_mean).forEach((r, i) => r.rank = i + 1);
+  return rows;
 }
-document.querySelectorAll('#risk th').forEach(th => th.onclick = () => { const k = th.dataset.k; sortDir = sortK === k ? -sortDir : (k === 'code' ? 1 : -1); sortK = k; drawRisk(); });
+let edgeLen = {};   // metres of high / medium priority edge per block
+function drawRisk() {
+  const rows = riskRows();
+  rows.sort((a, b) => (a[sortK] > b[sortK] ? 1 : a[sortK] < b[sortK] ? -1 : 0) * sortDir);
+  document.querySelector('#risk tbody').innerHTML = rows.map(r => `<tr class="click" data-code="${esc(r.code)}"><td>${esc(r.code)}${r.now ? ' 🔥' : ''}</td><td>${r.rank}</td><td>${Math.round(r.p_mean * 100)}%</td><td>${r.pct_high}</td><td>${r.burned_seasons_10y}</td><td><span class="tag t${r.act}">${actTxt[r.act]}</span></td></tr>`).join('');
+}
+document.querySelectorAll('#risk th').forEach(th => th.onclick = () => { const k = th.dataset.k; sortDir = sortK === k ? -sortDir : (k === 'code' || k === 'rank' ? 1 : -1); sortK = k; drawRisk(); });
 document.querySelector('#risk tbody').onclick = e => { const tr = e.target.closest('tr'); if (tr) zoomTo(tr.dataset.code, 'blocks'); };
 async function loadRisk() {
   const r = await fetch(D + 'block_risk.json'); if (r.ok) { risk = await r.json(); drawRisk(); }
   const e = await fetch(D + 'priority_edges.geojson'); if (!e.ok) return;
   const col = {3: '#b3261e', 2: '#f08c00', 1: '#7da35c'};
+  const egj = await e.clone().json();
+  for (const f of egj.features) { const c = f.geometry.coordinates; let m = 0;
+    for (let i = 1; i < c.length; i++) m += Math.hypot((c[i][0] - c[i-1][0]) * 110200 * Math.cos(c[i][1] * Math.PI / 180), (c[i][1] - c[i-1][1]) * 110600);
+    const b = edgeLen[f.properties.block] ??= {3: 0, 2: 0, 1: 0}; b[f.properties.p] += m; }
   layers.edges = L.geoJSON(await e.json(), {pane: 'feat', style: f => ({color: col[f.properties.p], weight: f.properties.p === 3 ? 6 : 4, opacity: .95, lineCap: 'butt'}),
     onEachFeature: (f, l) => l.on('click', pickable({block: f.properties.block, priority: ['', 'Low', 'Medium', 'High'][f.properties.p]}, 'edge'))});
   if (document.querySelector('[data-l=edges]').checked) layers.edges.addTo(map);
 }
+
+document.getElementById('csv').onclick = () => {
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = riskRows().sort((a, b) => a.rank - b.rank);
+  const head = ['Block', 'Rank (1 = riskiest)', 'Advice', 'Mean fire chance %', 'Area at high risk %', 'Seasons burnt (last 10)', 'High-priority edge m', 'Medium-priority edge m', 'Fire detected this season', 'Field check: firebreak present? (Y/N)', 'Field check: burnt this season? (Y/N)', 'Notes'];
+  const lines = rows.map(r => { const e = edgeLen[r.code] || {}; return [r.code, r.rank, actTxt[r.act], Math.round(r.p_mean * 100), r.pct_high, r.burned_seasons_10y, Math.round(e[3] || 0), Math.round(e[2] || 0), r.now ? 'Yes' : 'No', '', '', ''].map(q).join(','); });
+  const blob = new Blob(['\ufeff' + [head.map(q).join(','), ...lines].join('\r\n')], {type: 'text/csv'});
+  const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(blob), download: `${P}-firebreak-field-check-${new Date().toLocaleDateString('en-CA')}.csv`});
+  document.body.append(a); a.click(); a.remove();
+};
 
 /* ---------- live fires ---------- */
 const sensors = {M: 'MODIS (Aqua/Terra)', S: 'VIIRS S-NPP', N: 'VIIRS NOAA-20', J: 'VIIRS NOAA-21'};

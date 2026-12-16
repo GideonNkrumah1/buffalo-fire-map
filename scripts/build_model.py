@@ -55,6 +55,25 @@ def rasterize(pts, first, last):
 
 
 OK = []  # complete VIIRS seasons (set in main); incomplete ones are left out of features
+HIST = ["local_freq", "landscape_freq_2km", "modis_freq", "burned_last", "seasons_since", "recent3"]
+COVN = ["tree_cover", "grass_shrub", "cropland", "settlement_2km", "water", "slope", "elevation"]
+COV = None   # static landscape predictors (n, cells) from covariates.bin, or None
+USE_COV = [False]
+
+
+def load_covariates():
+    """Land cover + terrain from scripts/build_covariates.py, scaled to roughly 0-1."""
+    meta_p, bin_p = os.path.join(DATA, "covariates.json"), os.path.join(DATA, "covariates.bin")
+    if not os.path.exists(bin_p):
+        return None
+    m = json.load(open(meta_p))
+    if (m["nx"], m["ny"]) != (NX, NY):
+        print("covariates.bin is for another grid: rerun scripts/build_covariates.py"); return None
+    a = np.fromfile(bin_p, np.uint8).reshape(len(m["order"]), NY, NX).astype(np.float32)
+    L = dict(zip(m["order"], a))
+    return np.stack([L["tree"] / 250, L["grass_shrub"] / 250, L["crop"] / 250,
+                     gauss(L["built"] / 250, 8.0) * 10, L["water"] / 250,
+                     L["slope"] / 5 / 20, L["elev"] * 4 / 500]).reshape(7, -1).T
 
 
 def features(bv, bm, first, s):
@@ -65,7 +84,7 @@ def features(bv, bm, first, s):
     last = past[-1]
     ever = past.any(0)
     idx = np.where(ever, np.argmax(past[::-1], 0) + 1, 12)
-    return np.stack([
+    X = np.stack([
         gauss(freq, 1.0),           # local recurrence (VIIRS era)
         gauss(freq, 8.0),           # landscape fire-proneness (~2 km)
         gauss(mfreq, 2.0),          # long-term MODIS 2001-2012 frequency
@@ -73,6 +92,7 @@ def features(bv, bm, first, s):
         np.minimum(idx, 12) / 12.0, # seasons since last detection
         gauss(past[-3:].mean(0), 2.0),  # recent 3-season trend
     ]).reshape(6, -1).T
+    return np.hstack([X, COV]) if USE_COV[0] else X
 
 
 def fit_logit(X, y, iters=30, l2=1e-3):
@@ -188,13 +208,25 @@ def main():
     missing = [s for s in range(2013, cur) if s not in OK]
     done = OK[-1]  # last complete season
 
-    # validation: train on seasons before `done`, test on `done`
-    Xt, yt = training_set(bv, bm, first, [s for s in OK if 2018 <= s < done], rng)
-    b = fit_logit(Xt, yt)
-    Xv = features(bv, bm, first, done); yv = bv[done - first].ravel().astype(float)
-    pv = predict(b, Xv)
+    # validation: train on seasons before `done`, test on `done`; with landscape predictors and
+    # without, keeping whichever predicts the held-out season better
+    global COV
+    COV = load_covariates()
+    yv = bv[done - first].ravel().astype(float)
+    tried = {}
+    for use in ([False, True] if COV is not None else [False]):
+        USE_COV[0] = use
+        Xt, yt = training_set(bv, bm, first, [s for s in OK if 2018 <= s < done], np.random.default_rng(7))
+        bb = fit_logit(Xt, yt)
+        tried[use] = (auc(predict(bb, features(bv, bm, first, done)), yv), bb)
+    USE_COV[0] = max(tried, key=lambda u: tried[u][0])
+    b = tried[USE_COV[0]][1]
+    pv = predict(b, features(bv, bm, first, done))
     top = pv >= np.quantile(pv, 0.9)
     metrics = {"validated_on_season": done, "auc": round(auc(pv, yv), 3),
+               "auc_history_only": round(tried[False][0], 3),
+               "auc_with_landscape": round(tried[True][0], 3) if True in tried else None,
+               "landscape_used": USE_COV[0],
                "top10pct_capture": round(float(yv[top].sum() / max(yv.sum(), 1)), 3),
                "base_rate": round(float(yv.mean()), 4), "mean_pred": round(float(pv.mean()), 4),
                "burn_rate_top20": round(float(yv[pv >= np.quantile(pv, 0.8)].mean()), 3),
@@ -215,6 +247,13 @@ def main():
     for s in range(first, last + 1):
         lastseas[(bv[s - first] | bm[s - first])] = s - 2000
     this_season = bv[cur - first]
+    # live check of the forecast on the season in progress (the forecast never saw it):
+    # share of this season's burned cells that fall in the riskiest fifth of the land
+    burned = this_season.ravel(); pr_flat = prob.ravel()
+    q80 = float(np.quantile(pr_flat, 0.8))
+    metrics["season_check"] = {"season": cur, "cells_burned": int(burned.sum()),
+                               "pct_in_top20": round(float((pr_flat[burned] >= q80).mean() * 100), 1) if burned.sum() else None,
+                               "pct_in_bottom40": round(float((pr_flat[burned] <= np.quantile(pr_flat, 0.4)).mean() * 100), 1) if burned.sum() else None}
 
     layers = {
         "prob": np.clip(np.round(prob * 250), 0, 250).astype(np.uint8),
@@ -230,7 +269,7 @@ def main():
     meta = {"bbox": [W, S, E, N], "cell": D, "nx": NX, "ny": NY, "order": list(layers),
             "season_now": cur, "seasons_viirs": [2013, done], "seasons_modis": [2001, 2012],
             "seasons_missing": missing, "metrics": metrics, "coef": [round(float(c), 4) for c in b],
-            "features": ["intercept", "local_freq", "landscape_freq_2km", "modis_freq", "burned_last", "seasons_since", "recent3"],
+            "features": ["intercept"] + HIST + (COVN if USE_COV[0] else []),
             "built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "n_detections": len(pts)}
 
     bpath = os.path.join(DATA, "blocks.geojson")

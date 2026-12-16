@@ -1,0 +1,33 @@
+{
+ "nx": 565,
+ "ny": 556,
+ "cell": 0.00225,
+ "bbox": [
+  -12.52,
+  7.2,
+  -11.25,
+  8.45
+ ],
+ "order": [
+  "tree",
+  "grass_shrub",
+  "crop",
+  "built",
+  "water",
+  "slope",
+  "elev"
+ ],
+ "scale": {
+  "tree": "fraction*250",
+  "grass_shrub": "fraction*250",
+  "crop": "fraction*250",
+  "built": "fraction*250",
+  "water": "fraction*250",
+  "slope": "degrees*5",
+  "elev": "metres/4"
+ },
+ "sources": [
+  "ESA WorldCover 2021 v200 (10 m)",
+  "Copernicus DEM GLO-30"
+ ]
+}

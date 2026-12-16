@@ -31,22 +31,31 @@
  "metrics": {
   "validated_on_season": 2025,
   "auc": 0.643,
+  "auc_history_only": 0.643,
+  "auc_with_landscape": 0.64,
+  "landscape_used": false,
   "top10pct_capture": 0.228,
   "base_rate": 0.0897,
   "mean_pred": 0.0928,
   "burn_rate_top20": 0.166,
   "burn_rate_bottom20": 0.047,
   "burn_rate_high": 0.444,
-  "burn_rate_low": 0.088
+  "burn_rate_low": 0.088,
+  "season_check": {
+   "season": 2027,
+   "cells_burned": 107,
+   "pct_in_top20": 34.6,
+   "pct_in_bottom40": 25.2
+  }
  },
  "coef": [
-  -3.1559,
-  2.0632,
-  6.2429,
-  1.9378,
-  0.5671,
-  -0.1111,
-  0.8453
+  -3.2154,
+  2.1152,
+  6.3341,
+  2.0373,
+  0.5432,
+  -0.0785,
+  0.9986
  ],
  "features": [
   "intercept",
@@ -57,6 +66,6 @@
   "seasons_since",
   "recent3"
  ],
- "built": "2026-12-16T11:09Z",
+ "built": "2026-12-16T11:28Z",
  "n_detections": 59064
 }
