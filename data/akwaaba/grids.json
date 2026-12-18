@@ -43,9 +43,9 @@
   "burn_rate_low": 0.088,
   "season_check": {
    "season": 2027,
-   "cells_burned": 107,
-   "pct_in_top20": 34.6,
-   "pct_in_bottom40": 25.2
+   "cells_burned": 147,
+   "pct_in_top20": 42.9,
+   "pct_in_bottom40": 21.8
   }
  },
  "coef": [
@@ -66,6 +66,6 @@
   "seasons_since",
   "recent3"
  ],
- "built": "2026-12-16T12:54Z",
- "n_detections": 59064
+ "built": "2026-12-18T02:27Z",
+ "n_detections": 59071
 }
