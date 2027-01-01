@@ -43,9 +43,9 @@
   "burn_rate_low": 0.209,
   "season_check": {
    "season": 2027,
-   "cells_burned": 5035,
-   "pct_in_top20": 46.5,
-   "pct_in_bottom40": 15.7
+   "cells_burned": 5820,
+   "pct_in_top20": 45.7,
+   "pct_in_bottom40": 16.1
   }
  },
  "coef": [
@@ -80,6 +80,6 @@
   "slope",
   "elevation"
  ],
- "built": "2026-12-28T02:53Z",
- "n_detections": 501484
+ "built": "2027-01-01T02:48Z",
+ "n_detections": 501659
 }
